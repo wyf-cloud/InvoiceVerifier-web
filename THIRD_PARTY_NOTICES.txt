@@ -1,8 +1,8 @@
-InvoiceVerifier 网页工作台第三方声明
+InvoiceVerifier 账号中心第三方声明
 
 上游项目 https://github.com/q43353646/InvoiceVerifier
 
-本仓库仅存放网页构建结果。发票原件由用户电脑上的 Agent 处理。
+本仓库仅存放网页构建结果。发票原件由用户电脑上的客户端 处理。
 
 
 --- node_modules/@supabase/auth-js 2.121.0 ---
