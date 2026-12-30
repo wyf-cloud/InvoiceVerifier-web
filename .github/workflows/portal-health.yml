@@ -1,0 +1,69 @@
+name: Supabase health check
+
+on:
+  schedule:
+    # 08:17, 16:17 and 00:17 in Beijing (UTC+8)
+    - cron: '17 0,8,16 * * *'
+  workflow_dispatch:
+
+permissions: {}
+concurrency:
+  group: portal-health
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Check published settings, database and account login gate
+        shell: python
+        run: |
+          import json, time
+          from urllib.error import HTTPError
+          from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+          site = 'https://wyf-cloud.github.io/InvoiceVerifier-web/'
+          class NoRedirect(HTTPRedirectHandler):
+              def redirect_request(self, *args):
+                  return None
+
+          def fetch(url, key=None, body=None, expected=200):
+              headers = {'Accept': 'application/json', 'Cache-Control': 'no-cache'}
+              if key:
+                  headers.update({'apikey': key, 'Content-Type': 'application/json'})
+              req = Request(url, headers=headers, data=json.dumps(body).encode() if body is not None else None)
+              try:
+                  response = build_opener(NoRedirect).open(req, timeout=15)
+              except HTTPError as error:
+                  response = error
+              with response:
+                  if response.status != expected:
+                      raise ValueError('unexpected HTTP status %d' % response.status)
+                  return json.loads(response.read(8192))
+
+          def check(label, operation):
+              for attempt in range(3):
+                  try:
+                      value = operation()
+                      if not value:
+                          raise ValueError('unexpected result')
+                      print('OK:', label, flush=True)
+                      return value
+                  except (ValueError, OSError, TypeError, KeyError) as error:
+                      print(label, 'attempt', attempt+1, 'failed:', type(error).__name__, flush=True)
+                      if attempt == 2:
+                          raise SystemExit(label+' failed after three attempts')
+                      time.sleep(5*(attempt+1))
+
+          def config():
+              data = fetch(site+'public-config.json')
+              if data['url'] != 'https://dtwrrymdekckuywodygl.supabase.co' or not data['key'].startswith('sb_publishable_'):
+                  return False
+              return data['url'], data['key']
+
+          base, key = check('Portal configuration', config)
+          check('Database availability and permissions', lambda:
+              fetch(base+'/rest/v1/rpc/invoice_portal_health', key, {}) is True)
+          check('Account API rejects guest access', lambda:
+              fetch(base+'/functions/v1/account-api', key, {'action':'account'}, 401)['error']=='authentication_required')
